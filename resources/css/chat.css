@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    html, body {
+        @apply h-full overflow-hidden m-0 p-0;
+    }
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    @apply bg-gray-200 rounded-full;
+}
+.custom-scrollbar:hover::-webkit-scrollbar-thumb {
+    @apply bg-gray-300;
+}
+/* Custom Scrollbar cho dropdown */
+#search-results-dropdown::-webkit-scrollbar {
+    width: 4px;
+}
+#search-results-dropdown::-webkit-scrollbar-thumb {
+    background: #e2e8f0;
+    border-radius: 10px;
+}
+
+/* Hiệu ứng hiện dropdown */
+#search-results-dropdown {
+    animation: fadeInSlide 0.2s ease-out;
+}
+
+@keyframes fadeInSlide {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
