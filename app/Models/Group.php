@@ -9,47 +9,70 @@ class Group extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['name', 'avatar', 'description', 'created_by'];
+    protected $fillable = [
+        'name',
+        'avatar',
+        'description',
+        'created_by',
+    ];
 
-    /**
-     * Nhóm được tạo bởi user nào
-     */
+    /*
+    |--------------------------------------------------------------------------
+    | RELATIONSHIPS
+    |--------------------------------------------------------------------------
+    */
+
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');
     }
 
-    /**
-     * Danh sách thành viên (qua pivot table)
-     */
     public function members()
     {
         return $this->belongsToMany(User::class, 'group_members', 'group_id', 'user_id')
-                    ->withPivot('role')
-                    ->withTimestamps();
+            ->withPivot('role')
+            ->withTimestamps();
     }
 
-    /**
-     * Bản ghi group_members
-     */
     public function groupMembers()
     {
-        return $this->hasMany(GroupMember::class);
+        return $this->hasMany(GroupMember::class, 'group_id');
     }
 
-    /**
-     * Tin nhắn trong nhóm
-     */
     public function messages()
     {
-        return $this->hasMany(Message::class);
+        return $this->hasMany(Message::class, 'group_id');
     }
 
-    /**
-     * Tin nhắn cuối cùng của nhóm
-     */
     public function latestMessage()
     {
-        return $this->hasOne(Message::class)->latestOfMany();
+        return $this->hasOne(Message::class, 'group_id')->latestOfMany();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | HELPERS
+    |--------------------------------------------------------------------------
+    */
+
+    public function hasMember($userId): bool
+    {
+        return $this->members()
+            ->where('users.id', $userId)
+            ->exists();
+    }
+
+    public function isCreator($userId): bool
+    {
+        return $this->created_by == $userId;
+    }
+
+    public function memberRole($userId): ?string
+    {
+        $member = $this->members()
+            ->where('users.id', $userId)
+            ->first();
+
+        return $member?->pivot?->role;
     }
 }

@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=figtree:400,600&display=swap" rel="stylesheet" />
 
-    @vite(['resources/css/app.css', 'resources/css/welcome.css', 'resources/js/welcome.js'])
+    @vite(['resources/css/app.css', 'resources/css/welcome.css'])
 </head>
 <body class="antialiased">
     <div class="welcome-wrapper relative min-h-screen flex items-center justify-center overflow-hidden bg-gray-50 dark:bg-gray-900">

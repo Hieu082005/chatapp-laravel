@@ -4,13 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\Friend;
+use App\Models\Group;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class FriendController extends Controller
 {
     /**
-     * 1. Tìm kiếm người dùng và phân loại trạng thái quan hệ
+     * Tìm kiếm người dùng
      */
     public function search(Request $request)
     {
@@ -24,156 +25,233 @@ class FriendController extends Controller
             ]);
         }
 
-        // Tìm tất cả user khớp tên/email trừ bản thân
         $users = User::where('id', '!=', $currentUser->id)
-            ->where(function($q) use ($query) {
-                $q->where('name', 'like', "%$query%")
-                ->orWhere('email', 'like', "%$query%");
+            ->where(function ($q) use ($query) {
+                $q->where('name', 'like', "%{$query}%")
+                  ->orWhere('email', 'like', "%{$query}%");
             })
             ->limit(10)
             ->get(['id', 'name', 'email', 'avatar', 'bio']);
 
-        // Map lại để xác định mình là người gửi hay người nhận lời mời
-        $results = $users->map(function($user) use ($currentUser) {
-    $friend = Friend::where(function($q) use ($currentUser, $user) {
-        $q->where('user_id', $currentUser->id)->where('friend_id', $user->id);
-    })->orWhere(function($q) use ($currentUser, $user) {
-        $q->where('user_id', $user->id)->where('friend_id', $currentUser->id);
-    })->first();
+        $results = $users->map(function ($user) use ($currentUser) {
+            $friend = Friend::where(function ($q) use ($currentUser, $user) {
+                    $q->where('user_id', $currentUser->id)
+                      ->where('friend_id', $user->id);
+                })
+                ->orWhere(function ($q) use ($currentUser, $user) {
+                    $q->where('user_id', $user->id)
+                      ->where('friend_id', $currentUser->id);
+                })
+                ->first();
 
-    $status = 'none';
-    if ($friend) {
-        if ($friend->status === 'accepted') {
-            $status = 'accepted';
-        } else {
-            // Xác định vai trò: mình gửi (sent) hay mình nhận (received)
-            $status = ($friend->user_id == $currentUser->id) ? 'pending_sent' : 'pending_received';
-        }
-    }
+            $status = 'none';
 
-    return [
-        'info' => $user,
-        'relationship' => $status // Trả về 'pending_sent' hoặc 'pending_received'
-    ];
-});
+            if ($friend) {
+                if ($friend->status === 'accepted') {
+                    $status = 'accepted';
+                } else {
+                    $status = $friend->user_id == $currentUser->id
+                        ? 'pending_sent'
+                        : 'pending_received';
+                }
+            }
+
+            return [
+                'info' => $user,
+                'relationship' => $status,
+            ];
+        });
 
         return response()->json([
             'status' => 'success',
-            'data' => $results
+            'data' => $results,
         ]);
     }
 
     /**
-     * 2. Gửi lời mời kết bạn
+     * Gửi lời mời kết bạn
      */
     public function sendRequest(Request $request)
     {
         $friendId = $request->friend_id;
         $userId = Auth::id();
 
-        $exists = Friend::where(function($q) use ($userId, $friendId) {
-            $q->where('user_id', $userId)->where('friend_id', $friendId);
-        })->orWhere(function($q) use ($userId, $friendId) {
-            $q->where('user_id', $friendId)->where('friend_id', $userId);
-        })->exists();
+        if (!$friendId || $friendId == $userId) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Người dùng không hợp lệ!'
+            ]);
+        }
+
+        $exists = Friend::where(function ($q) use ($userId, $friendId) {
+                $q->where('user_id', $userId)
+                  ->where('friend_id', $friendId);
+            })
+            ->orWhere(function ($q) use ($userId, $friendId) {
+                $q->where('user_id', $friendId)
+                  ->where('friend_id', $userId);
+            })
+            ->exists();
 
         if ($exists) {
-            return response()->json(['status' => 'error', 'message' => 'Đã tồn tại yêu cầu hoặc đã là bạn bè!']);
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Đã tồn tại yêu cầu hoặc đã là bạn bè!'
+            ]);
         }
 
         Friend::create([
             'user_id' => $userId,
             'friend_id' => $friendId,
-            'status' => 'pending'
+            'status' => 'pending',
         ]);
 
-        return response()->json(['status' => 'success', 'message' => 'Đã gửi lời mời kết bạn!']);
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Đã gửi lời mời kết bạn!',
+        ]);
     }
 
     /**
-     * 3. Chấp nhận lời mời kết bạn
+     * Chấp nhận lời mời kết bạn
      */
     public function acceptRequest(Request $request)
     {
-        // sender_id là người đã gửi lời mời (user_id trong table friends)
-        $friendship = Friend::where('user_id', $request->sender_id)
-                            ->where('friend_id', Auth::id())
-                            ->where('status', 'pending')
-                            ->first();
+        $senderId = $request->sender_id;
 
-        if ($friendship) {
-            $friendship->update(['status' => 'accepted']);
-            return response()->json(['status' => 'success', 'message' => 'Hai bạn đã trở thành bạn bè!']);
+        $friendship = Friend::where('user_id', $senderId)
+            ->where('friend_id', Auth::id())
+            ->where('status', 'pending')
+            ->first();
+
+        if (!$friendship) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Không tìm thấy lời mời phù hợp!',
+            ]);
         }
 
-        return response()->json(['status' => 'error', 'message' => 'Không tìm thấy lời mời phù hợp!']);
+        $friendship->update([
+            'status' => 'accepted',
+        ]);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Hai bạn đã trở thành bạn bè!',
+        ]);
     }
 
     /**
-     * 4. Hủy kết bạn hoặc từ chối yêu cầu
+     * Hủy kết bạn hoặc từ chối lời mời
      */
     public function removeFriend(Request $request)
     {
         $friendId = $request->friend_id;
         $userId = Auth::id();
 
-        $deleted = Friend::where(function($q) use ($userId, $friendId) {
-            $q->where('user_id', $userId)->where('friend_id', $friendId);
-        })->orWhere(function($q) use ($userId, $friendId) {
-            $q->where('user_id', $friendId)->where('friend_id', $userId);
-        })->delete();
+        $deleted = Friend::where(function ($q) use ($userId, $friendId) {
+                $q->where('user_id', $userId)
+                  ->where('friend_id', $friendId);
+            })
+            ->orWhere(function ($q) use ($userId, $friendId) {
+                $q->where('user_id', $friendId)
+                  ->where('friend_id', $userId);
+            })
+            ->delete();
 
         if ($deleted) {
-            return response()->json(['status' => 'success', 'message' => 'Thao tác thành công!']);
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Thao tác thành công!',
+            ]);
         }
 
-        return response()->json(['status' => 'error', 'message' => 'Có lỗi xảy ra!']);
+        return response()->json([
+            'status' => 'error',
+            'message' => 'Có lỗi xảy ra!',
+        ]);
     }
 
     /**
-     * 5. Danh sách lời mời đang chờ (Để hiện notification)
+     * Danh sách lời mời đang chờ
      */
     public function getPendingRequests()
     {
-        // Lấy các lời mời mà friend_id là mình
         $requests = Friend::where('friend_id', Auth::id())
-                          ->where('status', 'pending')
-                          ->with('user:id,name,avatar')
-                          ->get();
-                          
+            ->where('status', 'pending')
+            ->with('user:id,name,avatar')
+            ->get();
+
         return response()->json($requests);
     }
+
     /**
-     *6. Lấy toàn bộ dữ liệu cho trang Danh bạ (Bạn bè, Lời mời, Nhóm)
+     * Dữ liệu danh bạ: bạn bè, lời mời, nhóm
      */
     public function getAddressBookData()
     {
         $currentUser = Auth::user();
 
-        // 1. Lấy lời mời kết bạn ĐẾN (chưa duyệt)
+        /**
+         * Lời mời kết bạn
+         */
         $requests = Friend::where('friend_id', $currentUser->id)
             ->where('status', 'pending')
             ->with('user:id,name,avatar,email')
             ->get();
 
-        // 2. Lấy danh sách bạn bè (đã accepted)
-        $friends = Friend::where(function($q) use ($currentUser) {
-                $q->where('user_id', $currentUser->id)->orWhere('friend_id', $currentUser->id);
+        /**
+         * Danh sách bạn bè
+         */
+        $friends = Friend::where(function ($q) use ($currentUser) {
+                $q->where('user_id', $currentUser->id)
+                  ->orWhere('friend_id', $currentUser->id);
             })
             ->where('status', 'accepted')
+            ->with([
+                'user:id,name,email,avatar,bio,is_online,last_seen',
+                'friend:id,name,email,avatar,bio,is_online,last_seen',
+            ])
             ->get()
-            ->map(function($f) use ($currentUser) {
-                return $f->user_id == $currentUser->id ? $f->friend : $f->user;
-            })->sortBy('name')->values();
+            ->map(function ($friendRow) use ($currentUser) {
+                return $friendRow->user_id == $currentUser->id
+                    ? $friendRow->friend
+                    : $friendRow->user;
+            })
+            ->filter()
+            ->sortBy('name')
+            ->values();
 
-        // 3. Lấy danh sách nhóm (Giả sử ông đã có bảng groups và group_members)
-        // $groups = $currentUser->groups()->get(); 
+        /**
+         * Danh sách nhóm user đang ở trong đó
+         */
+        $groups = Group::whereHas('members', function ($q) use ($currentUser) {
+                $q->where('users.id', $currentUser->id);
+            })
+            ->withCount('members')
+            ->with('creator:id,name,avatar')
+            ->orderByDesc('updated_at')
+            ->get()
+            ->map(function ($group) {
+                return [
+                    'id' => $group->id,
+                    'name' => $group->name,
+                    'avatar' => $group->avatar,
+                    'description' => $group->description,
+                    'created_by' => $group->created_by,
+                    'creator' => $group->creator,
+                    'members_count' => $group->members_count,
+                    'created_at' => $group->created_at,
+                    'updated_at' => $group->updated_at,
+                ];
+            })
+            ->values();
 
         return response()->json([
             'status' => 'success',
             'requests' => $requests,
             'friends' => $friends,
-            'groups' => [] // Tạm thời để trống nếu ông chưa làm table Group
+            'groups' => $groups,
         ]);
     }
 }

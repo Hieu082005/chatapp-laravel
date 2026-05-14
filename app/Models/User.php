@@ -5,7 +5,6 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
 
 class User extends Authenticatable
@@ -13,12 +12,31 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     protected $fillable = [
-        'name', 'email', 'password', 'avatar', 'cover', 
-        'bio', 'gender', 'birthday', 'is_online', 'last_seen'
+        'name',
+        'email',
+        'password',
+
+        // Profile
+        'avatar',
+        'cover',
+        'bio',
+        'gender',
+        'birthday',
+
+        // Online
+        'is_online',
+        'last_seen',
+
+        // Admin
+        'role',
+        'is_banned',
+        'banned_at',
+        'ban_reason',
     ];
 
     protected $hidden = [
-        'password', 'remember_token',
+        'password',
+        'remember_token',
     ];
 
     protected function casts(): array
@@ -26,74 +44,113 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+
             'birthday' => 'date',
             'last_seen' => 'datetime',
+            'banned_at' => 'datetime',
+
             'is_online' => 'boolean',
+            'is_banned' => 'boolean',
         ];
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Logic Chat & Tin nhắn
+    | ADMIN
+    |--------------------------------------------------------------------------
+    */
+
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin';
+    }
+
+    public function isBanned(): bool
+    {
+        return $this->is_banned;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | CHAT & MESSAGE
     |--------------------------------------------------------------------------
     */
 
     /**
-     * Đếm số tin nhắn chưa đọc từ một người bạn cụ thể gửi cho mình
-     * Quan trọng: Phải trùng tên hàm với cái ông gọi ở file Blade
+     * Đếm số tin nhắn chưa đọc từ 1 user
      */
     public function unreadMessagesCountFrom($senderId)
     {
         return Message::where('sender_id', $senderId)
-                      ->where('receiver_id', $this->id)
-                      ->where('is_read', false)
-                      ->count();
+            ->where('receiver_id', $this->id)
+            ->where('is_read', false)
+            ->count();
     }
 
     /**
-     * Lấy tin nhắn cuối cùng giữa mình và một người khác
+     * Lấy tin nhắn cuối cùng với 1 user
      */
     public function lastMessageWith($otherUserId)
     {
-        return Message::where(function($q) use ($otherUserId) {
-            $q->where('sender_id', $this->id)->where('receiver_id', $otherUserId);
-        })->orWhere(function($q) use ($otherUserId) {
-            $q->where('sender_id', $otherUserId)->where('receiver_id', $this->id);
-        })->orderBy('created_at', 'desc')->first();
+        return Message::where(function ($q) use ($otherUserId) {
+            $q->where('sender_id', $this->id)
+              ->where('receiver_id', $otherUserId);
+        })
+        ->orWhere(function ($q) use ($otherUserId) {
+            $q->where('sender_id', $otherUserId)
+              ->where('receiver_id', $this->id);
+        })
+        ->orderBy('created_at', 'desc')
+        ->first();
     }
 
     /**
-     * Accessor: Tự động lấy tin nhắn cuối cùng với người đang login
-     * Dùng trong Blade: $friend->latest_message
+     * Accessor latest message
      */
     public function getLatestMessageAttribute()
     {
+        if (!auth()->check()) {
+            return null;
+        }
+
         return $this->lastMessageWith(auth()->id());
     }
 
     /*
     |--------------------------------------------------------------------------
-    | Logic Bạn bè
+    | FRIENDS
     |--------------------------------------------------------------------------
     */
 
     /**
-     * Lấy danh sách bạn bè (những người đã chấp nhận kết bạn)
-     * Dùng trong Blade: auth()->user()->friends
+     * Danh sách bạn bè
      */
     public function getFriendsAttribute()
     {
         $friendships = Friend::where('status', 'accepted')
             ->where(function ($query) {
-                $query->where('user_id', $this->id)->orWhere('friend_id', $this->id);
-            })->get();
+                $query->where('user_id', $this->id)
+                    ->orWhere('friend_id', $this->id);
+            })
+            ->get();
 
-        $friendIds = $friendships->map(fn($f) => $f->user_id === $this->id ? $f->friend_id : $f->user_id);
-        
+        $friendIds = $friendships->map(function ($friendship) {
+            return $friendship->user_id == $this->id
+                ? $friendship->friend_id
+                : $friendship->user_id;
+        });
+
         return User::whereIn('id', $friendIds)->get();
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | STATUS
+    |--------------------------------------------------------------------------
+    */
+
     /**
-     * Trả về văn bản trạng thái hoạt động
+     * Trạng thái hoạt động
      */
     public function getStatusTextAttribute()
     {
